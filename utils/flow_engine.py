@@ -170,22 +170,22 @@ def build_trigger_context(trigger_type, data):
         # silently fail.
         ctx['shopify_order_id'] = str(data.get('id', ''))
         customer = data.get('customer') or {}
-        ctx['first_name'] = customer.get('first_name') or customer.get('email', '').split('@')[0]
+        ctx['first_name'] = customer.get('first_name') or (customer.get('email') or '').split('@')[0]
         raw_num = str(data.get('order_number', ''))
         ctx['order_number'] = f"#F1{raw_num}"
-        ctx['items'] = _format_items_from_line_items(data.get('line_items', []))
+        ctx['items'] = _format_items_from_line_items(data.get('line_items') or [])
         ctx['total'] = _format_currency(data.get('total_price', ''))
         # Raw line items (not the formatted 'items' string) — needed to resolve a
         # product image for an IMAGE-header template's 'auto' source at send time.
-        ctx['line_items'] = data.get('line_items', [])
+        ctx['line_items'] = data.get('line_items') or []
         if trigger_type == 'fulfillment':
-            fulfillments = data.get('fulfillments', [])
+            fulfillments = data.get('fulfillments') or []
             tracking = ''
             if fulfillments:
-                tracking = fulfillments[0].get('tracking_url') or ''
+                tracking = (fulfillments[0] or {}).get('tracking_url') or ''
             ctx['tracking_url'] = tracking
-            ctx['courier_name'] = data.get('courier_name', '')
-            ctx['tracking_number'] = data.get('tracking_number', '')
+            ctx['courier_name'] = data.get('courier_name') or ''
+            ctx['tracking_number'] = data.get('tracking_number') or ''
         elif trigger_type == 'order_cancelled':
             # Shopify's orders/cancelled payload carries this directly (values:
             # customer/inventory/fraud/declined/other) -- lets a cancellation
@@ -210,16 +210,16 @@ def build_trigger_context(trigger_type, data):
             ctx['refund_amount'] = _format_currency(total_refunded)
     elif trigger_type == 'abandoned_cart':
         customer = data.get('customer') or {}
-        ctx['first_name'] = customer.get('first_name') or (data.get('email', '').split('@')[0])
-        ctx['items'] = _format_items_from_line_items(data.get('line_items', []))
+        ctx['first_name'] = customer.get('first_name') or (data.get('email') or '').split('@')[0]
+        ctx['items'] = _format_items_from_line_items(data.get('line_items') or [])
         ctx['total'] = _format_currency(data.get('total_price', ''))
-        ctx['cart_url'] = data.get('abandoned_checkout_url', '')
-        ctx['line_items'] = data.get('line_items', [])
+        ctx['cart_url'] = data.get('abandoned_checkout_url') or ''
+        ctx['line_items'] = data.get('line_items') or []
     elif trigger_type == 'customer_created':
         customer = data.get('customer') or data  # data itself might be the customer for some webhooks
-        ctx['first_name'] = customer.get('first_name') or customer.get('email', '').split('@')[0]
-        ctx['email'] = customer.get('email', '')
-        ctx['phone'] = customer.get('phone', '')
+        ctx['first_name'] = customer.get('first_name') or (customer.get('email') or '').split('@')[0]
+        ctx['email'] = customer.get('email') or ''
+        ctx['phone'] = customer.get('phone') or ''
     return ctx
 
 
