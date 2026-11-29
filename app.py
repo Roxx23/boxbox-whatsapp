@@ -435,7 +435,8 @@ def _verify_shopify_hmac(raw_data, hmac_header):
         return False
     h = hmac.new(secret.encode('utf-8'), raw_data, hashlib.sha256)
     computed = base64.b64encode(h.digest()).decode('utf-8')
-    return hmac.compare_digest(computed, hmac_header)
+    # Compare as bytes: a non-ASCII header makes compare_digest(str, str) raise TypeError (500).
+    return hmac.compare_digest(computed.encode('utf-8'), hmac_header.encode('utf-8', 'replace'))
 
 
 def _verify_meta_signature(raw_data, signature_header):
@@ -450,7 +451,8 @@ def _verify_meta_signature(raw_data, signature_header):
         logger.warning("Meta webhook missing or malformed X-Hub-Signature-256 header")
         return False
     expected = hmac.new(secret.encode('utf-8'), raw_data or b'', hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature_header[len('sha256='):].strip().lower())
+    given = signature_header[len('sha256='):].strip().lower()
+    return hmac.compare_digest(expected.encode('utf-8'), given.encode('utf-8', 'replace'))
 
 
 def _warn_missing_webhook_secrets():
