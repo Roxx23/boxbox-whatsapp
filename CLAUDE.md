@@ -72,7 +72,8 @@ SHOPIFY_CLIENT_SECRET=...      #   own Admin API token via the client-credential
 SHOPIFY_ACCESS_TOKEN=...       # optional static token; used only when CLIENT_ID/SECRET are not set, or as a
                                #   last resort if the grant fails. The old custom app token gets 403
                                #   "API Access has been disabled" since about 2026-10-25
-SHOPIFY_WEBHOOK_SECRET=...     # optional — if set, verifies Shopify webhook HMAC signatures
+SHOPIFY_WEBHOOK_SECRET=...     # signing secret from Admin > Settings > Notifications > Webhooks (NOT the client secret); unset = unsigned webhooks accepted, startup WARNING
+META_APP_SECRET=...            # Meta App Dashboard > App settings > Basic > App secret; verifies X-Hub-Signature-256 on /webhook POST; unset = accepted, startup WARNING
 ```
 
 Location on server: `/home/ubuntu/whatsapp-dashboard/.env`
@@ -328,7 +329,8 @@ _normalize_phone_webhook(phone)
 # Normalises any Indian phone format → E.164 (+91XXXXXXXXXX)
 
 _verify_shopify_hmac(raw_data, hmac_header)
-# Verifies Shopify webhook signature. Permissive (returns True) if SHOPIFY_WEBHOOK_SECRET not set.
+# Verifies Shopify webhook signature. Permissive (returns True) if SHOPIFY_WEBHOOK_SECRET not set (startup WARNING).
+# _verify_meta_signature does the same for /webhook POST with META_APP_SECRET (403 on bad/missing signature when set).
 
 _send_automation_message(phone, event_type, template_name, lang, params, header_media_id=None, button_params=None)
 # Single wrapper for sending one automation template message
