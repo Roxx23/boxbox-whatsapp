@@ -3510,15 +3510,13 @@ def shopify_cart_create():
         
         # Shopify sends different field structures for abandoned checkouts
         # Extract phone from multiple possible locations
-        phone = None
-        if data.get('phone'):
-            phone = data.get('phone')
-        elif data.get('customer') and data.get('customer', {}).get('phone'):
-            phone = data.get('customer', {}).get('phone')
-        elif data.get('billing_address') and data.get('billing_address', {}).get('phone'):
-            phone = data.get('billing_address', {}).get('phone')
-        elif data.get('customer') and data.get('customer', {}).get('default_address', {}).get('phone'):
-            phone = data.get('customer', {}).get('default_address', {}).get('phone')
+        # Shopify sends absent objects as JSON null, so use `or {}`, not .get(k, {}).
+        customer = data.get('customer') or {}
+        phone = (data.get('phone')
+                 or customer.get('phone')
+                 or (data.get('billing_address') or {}).get('phone')
+                 or (customer.get('default_address') or {}).get('phone')
+                 or None)
         
         logger.info(f"📞 Extracted phone: {phone}")
         
