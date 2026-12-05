@@ -418,8 +418,15 @@ def _has_active_flow(user_id, trigger_type):
 
 
 def _verify_shopify_hmac(raw_data, hmac_header):
-    """Verify Shopify webhook HMAC-SHA256 signature.
-    Returns True if valid, or if SHOPIFY_WEBHOOK_SECRET is not configured."""
+    """Verify Shopify webhook HMAC-SHA256 signature (X-Shopify-Hmac-Sha256 =
+    base64(HMAC-SHA256(secret, raw body))).
+    Returns True if valid, or if SHOPIFY_WEBHOOK_SECRET is not configured --
+    permissive so a deploy without the secret can't break live webhooks;
+    _warn_missing_webhook_secrets() logs that at startup.
+
+    Our webhooks are created in Shopify Admin > Settings > Notifications >
+    Webhooks (the app registers none via the API), so the secret is the signing
+    secret shown on that page, NOT SHOPIFY_CLIENT_SECRET."""
     secret = os.getenv('SHOPIFY_WEBHOOK_SECRET', '')
     if not secret:
         return True  # Permissive when no secret is set
@@ -428,7 +435,35 @@ def _verify_shopify_hmac(raw_data, hmac_header):
         return False
     h = hmac.new(secret.encode('utf-8'), raw_data, hashlib.sha256)
     computed = base64.b64encode(h.digest()).decode('utf-8')
-    return hmac.compare_digest(computed, hmac_header)
+    # Compare as bytes: a non-ASCII header makes compare_digest(str, str) raise TypeError (500).
+    return hmac.compare_digest(computed.encode('utf-8'), hmac_header.encode('utf-8', 'replace'))
+
+
+def _verify_meta_signature(raw_data, signature_header):
+    """Verify a Meta (WhatsApp Cloud API) webhook: X-Hub-Signature-256 must be
+    'sha256=' + hex(HMAC-SHA256(META_APP_SECRET, raw body)).
+    Returns True if valid, or if META_APP_SECRET is not configured (permissive,
+    warned at startup by _warn_missing_webhook_secrets())."""
+    secret = os.getenv('META_APP_SECRET', '')
+    if not secret:
+        return True
+    if not signature_header or not signature_header.startswith('sha256='):
+        logger.warning("Meta webhook missing or malformed X-Hub-Signature-256 header")
+        return False
+    expected = hmac.new(secret.encode('utf-8'), raw_data or b'', hashlib.sha256).hexdigest()
+    given = signature_header[len('sha256='):].strip().lower()
+    return hmac.compare_digest(expected.encode('utf-8'), given.encode('utf-8', 'replace'))
+
+
+def _warn_missing_webhook_secrets():
+    """One WARNING per process for each webhook signing secret that is unset,
+    since without it that endpoint accepts unsigned (forgeable) requests."""
+    if not os.getenv('SHOPIFY_WEBHOOK_SECRET'):
+        logger.warning("SHOPIFY_WEBHOOK_SECRET is not set: Shopify webhooks are NOT signature-checked "
+                       "(set it to the signing secret from Shopify Admin > Settings > Notifications > Webhooks)")
+    if not os.getenv('META_APP_SECRET'):
+        logger.warning("META_APP_SECRET is not set: WhatsApp /webhook POSTs are NOT signature-checked "
+                       "(set it to the App Secret from Meta App Dashboard > App settings > Basic)")
 
 
 def _template_shape(template_name, template_language=None):
@@ -692,6 +727,8 @@ _start_abandoned_cart_checker()
 
 # Start flow engine
 start_flow_engine(db, message_queue)
+
+_warn_missing_webhook_secrets()
 
 # Fill the Meta button-click cache in the background so /analytics never
 # waits for Meta (read-only; ~6s on prod). TEMPLATE_ANALYTICS_WARM=0 skips it
@@ -3253,6 +3290,9 @@ def whatsapp_webhook():
     
     elif request.method == "POST":
         # Handle incoming webhook data
+        if not _verify_meta_signature(request.get_data(), request.headers.get('X-Hub-Signature-256', '')):
+            logger.warning("❌ Meta webhook rejected: bad or missing X-Hub-Signature-256")
+            return "Forbidden", 403
         try:
             data = request.json
             logger.debug(f"📥 Webhook received: {data}")
